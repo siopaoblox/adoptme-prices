@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Pet Prices">
+<meta name="theme-color" content="#1b2340">
+<title>Adopt Me pet prices</title>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef5ff;--card:#fff;--ink:#1b2340;--mute:#66708f;--line:#dbe4f5;--acc:#ff6b5a;--ok:#1f9d7a;--chip:#e6edff;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#12162b;--card:#1b2140;--ink:#eef1ff;--mute:#9aa3c7;--line:#2b335a;--acc:#ff8576;--ok:#44d1a8;--chip:#262e57;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.4 Nunito,ui-rounded,system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:720px;margin:0 auto;padding:16px}
+h1{font-size:26px;font-weight:900;margin:8px 0 14px}
+form{display:flex;gap:8px}
+input[type=search]{flex:1;min-width:0;font:inherit;padding:12px 14px;border-radius:14px;border:2px solid var(--line);background:var(--card);color:var(--ink)}
+button{font:inherit;font-weight:700;cursor:pointer}
+.go{padding:0 18px;border:0;border-radius:14px;background:var(--acc);color:#fff}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 6px}
+.chip{padding:7px 14px;border-radius:99px;border:2px solid var(--line);background:var(--chip);color:var(--ink)}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.opts{display:flex;flex-wrap:wrap;gap:4px 16px;color:var(--mute);font-size:14px;margin-bottom:14px}
+.opts label{display:flex;gap:6px;align-items:center}
+.hero{background:var(--card);border:2px solid var(--line);border-radius:20px;padding:16px;margin-bottom:12px}
+.hero .low{font-size:46px;font-weight:900;line-height:1;color:var(--ok)}
+.hero .sub{color:var(--mute);margin-top:6px}
+.stats{display:flex;gap:18px;margin-top:12px;flex-wrap:wrap}
+.stats b{display:block;font-size:20px}
+.stats span{color:var(--mute);font-size:13px}
+.hist{margin-top:12px;color:var(--mute);font-size:13px;display:flex;align-items:center;gap:10px}
+.row{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:12px 4px;border-bottom:1px solid var(--line)}
+.row .p{font-size:20px;font-weight:900;white-space:nowrap}
+.tag{display:inline-block;font-size:12px;font-weight:900;padding:1px 7px;border-radius:6px;background:var(--chip);margin-right:4px}
+.meta{color:var(--mute);font-size:13px}
+.msg{padding:24px 8px;text-align:center;color:var(--mute)}
+.err{color:var(--acc)}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+</style></head>
+<body><main>
+<h1>Adopt Me pet prices</h1>
+<form id="f"><input id="q" type="search" placeholder="Pet name, e.g. Dragon" autocomplete="off" enterkeyhint="search"><button class="go">Check</button></form>
+<div class="chips" id="chips"></div>
+<div class="opts">
+  <label><input type="checkbox" id="more"> Include pets with extra traits</label>
+  <label><input type="checkbox" id="sim"> Include similar names</label>
+</div>
+<div id="out"><div class="msg">Search a pet to see the cheapest listings on Eldorado.</div></div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const TR = [['M','Mega'],['N','Neon'],['F','Fly'],['R','Ride'],['P','Plain']];
+const sel = new Set(); let data = [], name = '';
+const money = n => '$' + n.toFixed(2);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const dlv = d => !d ? '' : d === 'Automated' ? 'Auto' : d === 'Instant' ? 'Instant' :
+  d.replace(/^(Minute|Hour|Day)(\d+)$/, (m,u,n) => n + ({Minute:' min',Hour:' h',Day:' d'})[u]);
+
+$('#chips').innerHTML = TR.map(([k,l]) => `<button type="button" class="chip" data-k="${k}" aria-pressed="false">${l}</button>`).join('');
+$('#chips').onclick = e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  const k = b.dataset.k, on = !sel.has(k);
+  if (k === 'P') sel.clear(); else sel.delete('P');
+  on ? sel.add(k) : sel.delete(k);
+  document.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', sel.has(c.dataset.k)));
+  if (data.length) render();
+};
+$('#more').onchange = $('#sim').onchange = () => data.length && render();
+$('#f').onsubmit = async e => {
+  e.preventDefault(); name = $('#q').value.trim(); if (!name) return;
+  $('#out').innerHTML = '<div class="msg">Loading prices…</div>';
+  try {
+    const r = await fetch('/api/offers?q=' + encodeURIComponent(name));
+    const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Request failed');
+    data = j.offers; render();
+  } catch (err) {
+    data = []; $('#out').innerHTML = `<div class="msg err">Couldn’t load prices: ${esc(err.message)}. Check that server.js is running, then try again.</div>`;
+  }
+};
+
+function pick() {
+  const want = [...sel].filter(k => k !== 'P').sort().join('');
+  return data.filter(o => {
+    if (!$('#sim').checked && o.title.toLowerCase() !== name.toLowerCase()) return false;
+    if (!sel.size) return true;
+    if (sel.has('P')) return o.traits === '';
+    const t = [...o.traits];
+    return $('#more').checked ? [...want].every(c => t.includes(c)) : t.sort().join('') === want;
+  }).sort((a, b) => a.price - b.price);
+}
+function history(key, low, med) {
+  let h = []; try { h = JSON.parse(localStorage.getItem(key) || '[]'); } catch (e) {}
+  const last = h[h.length - 1];
+  if (!last || Date.now() - last.t > 1800000) { h.push({t: Date.now(), low, med}); h = h.slice(-14); try { localStorage.setItem(key, JSON.stringify(h)); } catch (e) {} }
+  if (h.length < 2) return 'Checks are saved on this device, so a price trend appears after a few visits.';
+  const lo = Math.min(...h.map(x => x.low)), hi = Math.max(...h.map(x => x.low)), span = hi - lo || 1;
+  const pts = h.map((x, i) => `${(i / (h.length - 1) * 100).toFixed(1)},${(22 - (x.low - lo) / span * 20).toFixed(1)}`).join(' ');
+  return `<svg width="100" height="24" viewBox="0 0 100 24" role="img" aria-label="Lowest price trend"><polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+    <span>Lowest over ${h.length} checks: ${money(lo)} to ${money(hi)}</span>`;
+}
+function render() {
+  const list = pick();
+  if (!list.length) { $('#out').innerHTML = '<div class="msg">No listings match. Try “Include similar names” or fewer traits.</div>'; return; }
+  const p = list.map(o => o.price), med = p.length % 2 ? p[p.length >> 1] : (p[p.length / 2 - 1] + p[p.length / 2]) / 2;
+  const key = 'h|' + name.toLowerCase() + '|' + [...sel].sort().join('') + ($('#more').checked ? '+' : '');
+  const stock = list.reduce((s, o) => s + o.qty, 0);
+  $('#out').innerHTML = `<section class="hero"><div class="meta">Cheapest ${esc(name)}</div>
+    <div class="low">${money(p[0])}</div>
+    <div class="sub">from ${esc(list[0].seller)}</div>
+    <div class="stats"><div><b>${money(med)}</b><span>median</span></div><div><b>${list.length}</b><span>listings</span></div><div><b>${new Set(list.map(o => o.seller)).size}</b><span>sellers</span></div><div><b>${stock > 9999 ? '9999+' : stock}</b><span>in stock</span></div></div>
+    <div class="hist">${history(key, p[0], med)}</div></section>` +
+    list.slice(0, 40).map(o => `<div class="row"><div>
+      <div>${o.traits ? [...o.traits].map(c => `<span class="tag">${esc(c)}</span>`).join('') : ''}<b>${esc(o.title)}</b></div>
+      <div class="meta">${esc(o.seller)}${o.verified ? ' ✓' : ''}${o.score ? ' · ' + o.score.toFixed(1) + '%' : ''}${dlv(o.delivery) ? ' · ' + dlv(o.delivery) : ''} · ${o.qty > 999 ? '999+' : o.qty} left</div>
+    </div><div class="p">${money(o.price)}</div></div>`).join('');
+}
+</script></body></html>
