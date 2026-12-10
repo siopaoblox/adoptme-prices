@@ -1,20 +1,40 @@
 // Adopt Me price checker: tiny proxy + static server. Needs Node 18+. No packages.
-// Run:  node server.js   then open http://localhost:3000
 const http = require('http'), fs = require('fs'), path = require('path');
 const PORT = process.env.PORT || 3000;
 const BASE = 'https://www.eldorado.gg/api/v1/item-management/offers';
-const cache = new Map(); // query -> {t, offers}
+const HEADERS = { accept: 'application/json', swagger: 'true', 'user-agent': 'Mozilla/5.0 adoptme-price-checker' };
+const cache = new Map();
+
+// Search everything except the offer itself for a review count / review score.
+const walk = (obj, test, depth = 0) => {
+  if (!obj || typeof obj !== 'object' || depth > 4) return undefined;
+  for (const [k, v] of Object.entries(obj)) {
+    if (typeof v === 'number' && test(k)) return v;
+    if (v && typeof v === 'object') { const r = walk(v, test, depth + 1); if (r !== undefined) return r; }
+  }
+};
+const isCount = k => /(rating|review|feedback)/i.test(k) && /(count|total|number|num)/i.test(k) && !/(score|avg|average|percent)/i.test(k);
+const isScore = k => /(score|average|avg|percent|positive)/i.test(k) && /(rating|review|feedback)/i.test(k) || /^reviewScore$/i.test(k);
 
 const slim = x => {
-  const o = x.offer || {}, u = x.user || {}, i = x.userOrderInfo || {};
+  const o = x.offer || {}, u = x.user || {};
+  const rest = { ...x }; delete rest.offer;
   const tr = (o.attributes || []).find(a => a.id === 'adopt-me-traits');
   return {
     id: o.id, title: o.offerTitle, state: o.offerState, qty: o.quantity,
     price: (o.pricePerUnitInUSD || o.pricePerUnit || {}).amount,
     traits: ((tr && tr.values && tr.values[0] && tr.values[0].id) || '').toUpperCase(),
     seller: u.username, verified: !!u.isVerifiedSeller,
-    score: i.reviewScore, ratings: i.ratingCount, delivery: o.guaranteedDeliveryTime
+    score: walk(rest, isScore),
+    ratings: walk(rest, isCount) ?? null,
+    delivery: o.guaranteedDeliveryTime
   };
+};
+
+const params = (q, page, size, sorted) => {
+  const p = { gameId: '201', category: 'CustomItem', searchQuery: q, pageIndex: page, pageSize: size, includeProduct: 'true' };
+  if (sorted) Object.assign(p, { offerSortingCriterion: 'Price', isAscending: 'true' });
+  return new URLSearchParams(p);
 };
 
 async function load(q) {
@@ -22,12 +42,8 @@ async function load(q) {
   if (hit && Date.now() - hit.t < 60000) return hit.offers;
   let offers = [], page = 1, total = 1;
   while (page <= total && page <= 20) {
-    const url = new URL(BASE);
-    url.search = new URLSearchParams({
-      gameId: '201', category: 'CustomItem', searchQuery: q, pageIndex: page, pageSize: 10,
-      offerSortingCriterion: 'Price', isAscending: 'true', includeProduct: 'true'
-    });
-    const r = await fetch(url, { headers: { accept: 'application/json', swagger: 'true', 'user-agent': 'Mozilla/5.0 adoptme-price-checker' } });
+    const url = new URL(BASE); url.search = params(q, page, 10, true);
+    const r = await fetch(url, { headers: HEADERS });
     if (!r.ok) throw new Error('Eldorado answered HTTP ' + r.status + ' ' + (await r.text()).slice(0, 300));
     const j = await r.json();
     total = j.totalPages || 1;
@@ -48,6 +64,17 @@ http.createServer(async (req, res) => {
     try { res.end(JSON.stringify({ offers: await load(q.toLowerCase()) })); }
     catch (e) { res.statusCode = 502; res.end(JSON.stringify({ error: e.message })); }
     return;
+  }
+  if (u.pathname === '/api/raw') { // debug: shows seller data exactly as Eldorado sends it
+    res.setHeader('content-type', 'application/json');
+    try {
+      const url = new URL(BASE); url.search = params(u.searchParams.get('q') || 'dragon', 1, 30, false);
+      const j = await (await fetch(url, { headers: HEADERS })).json();
+      const want = (u.searchParams.get('seller') || '').toLowerCase();
+      const items = (j.results || []).filter(x => !want || ((x.user || {}).username || '').toLowerCase() === want)
+        .slice(0, 3).map(x => { const r = { ...x }; delete r.offer; return r; });
+      return res.end(JSON.stringify(items, null, 2));
+    } catch (e) { res.statusCode = 502; return res.end(JSON.stringify({ error: e.message })); }
   }
   fs.readFile(path.join(__dirname, 'index.html'), (err, buf) => {
     if (err) { res.statusCode = 500; return res.end('index.html missing'); }

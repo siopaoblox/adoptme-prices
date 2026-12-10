@@ -59,8 +59,8 @@ const TR = [['M','Mega'],['N','Neon'],['F','Fly'],['R','Ride'],['P','Plain']];
 const sel = new Set(); let data = [], name = '';
 const money = n => '$' + n.toFixed(2);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const rev = o => { const n = o.ratings || 0; return n ? n.toLocaleString() + ' review' + (n === 1 ? '' : 's') : 'no reviews'; };
-const flag = o => { const n = o.ratings || 0; return n === 0 ? '<span class="warn">No reviews</span>' : n < 50 ? '<span class="warn">Few reviews</span>' : ''; };
+const rev = o => o.ratings == null ? 'reviews unknown' : o.ratings ? o.ratings.toLocaleString() + ' review' + (o.ratings === 1 ? '' : 's') : 'no reviews';
+const flag = o => o.ratings == null ? '' : o.ratings === 0 ? '<span class="warn">No reviews</span>' : o.ratings < 50 ? '<span class="warn">Few reviews</span>' : '';
 const dlv = d => !d ? '' : d === 'Automated' ? 'Auto' : d === 'Instant' ? 'Instant' :
   d.replace(/^(Minute|Hour|Day)(\d+)$/, (m,u,n) => n + ({Minute:' min',Hour:' h',Day:' d'})[u]);
 
