@@ -62,6 +62,27 @@ const params = (q, page, size, sorted) => {
   return new URLSearchParams(p);
 };
 
+const sugCache = new Map();
+async function suggest(q) { // distinct pet names that match what the person typed
+  const hit = sugCache.get(q);
+  if (hit && Date.now() - hit.t < 600000) return hit.v;
+  const seen = new Map();
+  for (let page = 1; page <= 3; page++) {
+    const url = new URL(BASE); url.search = params(q, page, 30, false);
+    const r = await fetch(url, { headers: HEADERS });
+    if (!r.ok) throw new Error('Eldorado answered HTTP ' + r.status);
+    const j = await r.json();
+    for (const x of j.results || []) { const t = (x.offer || {}).offerTitle; if (t) seen.set(t, (seen.get(t) || 0) + 1); }
+    if (page >= (j.totalPages || 1)) break;
+  }
+  const lq = q.toLowerCase(), starts = t => t.toLowerCase().startsWith(lq) ? 1 : 0;
+  const v = [...seen.entries()].filter(e => e[0].toLowerCase().includes(lq))
+    .sort((a, b) => starts(b[0]) - starts(a[0]) || b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 8).map(e => e[0]);
+  sugCache.set(q, { t: Date.now(), v });
+  return v;
+}
+
 async function load(q) {
   const hit = cache.get(q);
   if (hit && Date.now() - hit.t < 60000) return hit.offers;
@@ -95,6 +116,13 @@ http.createServer(async (req, res) => {
     try { res.end(JSON.stringify({ offers: await load(q.toLowerCase()) })); }
     catch (e) { res.statusCode = 502; res.end(JSON.stringify({ error: e.message })); }
     return;
+  }
+  if (u.pathname === '/api/suggest') {
+    res.setHeader('content-type', 'application/json');
+    const q = (u.searchParams.get('q') || '').trim().slice(0, 60).toLowerCase();
+    if (q.length < 2) return res.end('{"names":[]}');
+    try { return res.end(JSON.stringify({ names: await suggest(q) })); }
+    catch (e) { res.statusCode = 502; return res.end(JSON.stringify({ error: e.message, names: [] })); }
   }
   if (u.pathname === '/api/seller') { // debug: seller review stats by seller id
     res.setHeader('content-type', 'application/json');

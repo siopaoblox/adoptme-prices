@@ -34,6 +34,12 @@ button{font:inherit;font-weight:700;cursor:pointer}
 .tag{display:inline-block;font-size:12px;font-weight:900;padding:1px 7px;border-radius:6px;background:var(--chip);margin-right:4px}
 .meta{color:var(--mute);font-size:13px}
 .warn{display:inline-block;font-size:12px;font-weight:900;padding:1px 7px;border-radius:6px;background:var(--acc);color:#1b2340;margin-left:6px}
+.sw{position:relative;flex:1;min-width:0;display:flex}
+.sw input{flex:1}
+.sug{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:5;background:var(--card);border:2px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.sg{display:block;width:100%;text-align:left;padding:12px 14px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);font-weight:500}
+.sg:last-child{border-bottom:0}
+.sg:hover,.sg:focus-visible{background:var(--chip)}
 .mic{width:48px;display:grid;place-items:center;padding:0;border:2px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink)}
 .mic.live{background:var(--acc);border-color:var(--acc);color:#1b2340}
 .hey{font:inherit;font-weight:700;padding:7px 14px;margin-top:10px;border-radius:99px;border:2px solid var(--line);background:var(--chip);color:var(--ink)}
@@ -44,7 +50,7 @@ button{font:inherit;font-weight:700;cursor:pointer}
 </style></head>
 <body><main>
 <h1>Adopt Me pet prices</h1>
-<form id="f"><input id="q" type="search" placeholder="Pet name, e.g. Dragon" autocomplete="off" enterkeyhint="search"><button type="button" class="mic" id="mic" aria-label="Search by voice"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button><button class="go">Check</button></form>
+<form id="f"><div class="sw"><input id="q" type="search" placeholder="Pet name, e.g. Dragon" autocomplete="off" enterkeyhint="search"><div class="sug" id="sug" hidden></div></div><button type="button" class="mic" id="mic" aria-label="Search by voice"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button><button class="go">Check</button></form>
 <button type="button" class="hey" id="hey" aria-pressed="false">Hey Eldo: off</button>
 <div class="chips" id="chips"></div>
 <div class="opts">
@@ -59,8 +65,8 @@ const TR = [['M','Mega'],['N','Neon'],['F','Fly'],['R','Ride'],['P','Plain']];
 const sel = new Set(); let data = [], name = '';
 const money = n => '$' + n.toFixed(2);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const rev = o => { const n = o.ratings || 0; return n ? n.toLocaleString() + ' review' + (n === 1 ? '' : 's') : 'no reviews'; };
-const flag = o => { const n = o.ratings || 0; return n === 0 ? '<span class="warn">No reviews</span>' : n < 50 ? '<span class="warn">Few reviews</span>' : ''; };
+const rev = o => o.ratings == null ? 'reviews unknown' : o.ratings ? o.ratings.toLocaleString() + ' review' + (o.ratings === 1 ? '' : 's') : 'no reviews';
+const flag = o => o.ratings == null ? '' : o.ratings === 0 ? '<span class="warn">No reviews</span>' : o.ratings < 50 ? '<span class="warn">Few reviews</span>' : '';
 const dlv = d => !d ? '' : d === 'Automated' ? 'Auto' : d === 'Instant' ? 'Instant' :
   d.replace(/^(Minute|Hour|Day)(\d+)$/, (m,u,n) => n + ({Minute:' min',Hour:' h',Day:' d'})[u]);
 
@@ -76,7 +82,7 @@ $('#chips').onclick = e => {
 };
 $('#more').onchange = $('#sim').onchange = () => data.length && render();
 $('#f').onsubmit = async e => {
-  e.preventDefault(); name = $('#q').value.trim(); if (!name) return;
+  e.preventDefault(); sq++; $('#sug').hidden = true; name = $('#q').value.trim(); if (!name) return;
   $('#out').innerHTML = '<div class="msg">Loading prices…</div>';
   try {
     const r = await fetch('/api/offers?q=' + encodeURIComponent(name));
@@ -86,6 +92,31 @@ $('#f').onsubmit = async e => {
     data = []; $('#out').innerHTML = `<div class="msg err">Couldn’t load prices: ${esc(err.message)}. Check that server.js is running, then try again.</div>`;
   }
 };
+
+
+// Name suggestions while typing
+let sq = 0, st;
+const sug = $('#sug');
+$('#q').addEventListener('input', () => {
+  clearTimeout(st); const v = $('#q').value.trim();
+  if (v.length < 2) { sq++; sug.hidden = true; return; }
+  st = setTimeout(async () => {
+    const id = ++sq;
+    try {
+      const j = await (await fetch('/api/suggest?q=' + encodeURIComponent(v))).json();
+      if (id !== sq) return;
+      const a = j.names || [];
+      sug.innerHTML = a.map(n => `<button type="button" class="sg" data-n="${esc(n)}">${esc(n)}</button>`).join('');
+      sug.hidden = !a.length;
+    } catch (e) { sug.hidden = true; }
+  }, 300);
+});
+sug.onclick = e => {
+  const b = e.target.closest('.sg'); if (!b) return;
+  $('#q').value = b.dataset.n; sug.hidden = true;
+  $('#f').dispatchEvent(new Event('submit', {cancelable: true, bubbles: true}));
+};
+document.addEventListener('click', e => { if (!e.target.closest('.sw')) sug.hidden = true; });
 
 // Voice search: say a pet name plus traits, e.g. "dragon mega" or "frost dragon neon fly ride"
 const WORDS = {mega:'M', neon:'N', fly:'F', flyable:'F', ride:'R', rideable:'R', plain:'P', regular:'P'};
