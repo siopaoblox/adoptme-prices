@@ -65,15 +65,25 @@ http.createServer(async (req, res) => {
     catch (e) { res.statusCode = 502; res.end(JSON.stringify({ error: e.message })); }
     return;
   }
-  if (u.pathname === '/api/raw') { // debug: shows seller data exactly as Eldorado sends it
+  if (u.pathname === '/api/raw') { // debug: finds sellers with review data, exactly as Eldorado sends it
     res.setHeader('content-type', 'application/json');
     try {
-      const url = new URL(BASE); url.search = params(u.searchParams.get('q') || 'dragon', 1, 30, false);
-      const j = await (await fetch(url, { headers: HEADERS })).json();
+      const q = u.searchParams.get('q') || 'dragon';
       const want = (u.searchParams.get('seller') || '').toLowerCase();
-      const items = (j.results || []).filter(x => !want || ((x.user || {}).username || '').toLowerCase() === want)
-        .slice(0, 3).map(x => { const r = { ...x }; delete r.offer; return r; });
-      return res.end(JSON.stringify(items, null, 2));
+      const found = [], seen = new Set(); let withInfo = 0, total = 0;
+      for (let page = 1; page <= 8 && found.length < 3; page++) {
+        const url = new URL(BASE); url.search = params(q, page, 30, true);
+        const j = await (await fetch(url, { headers: HEADERS })).json();
+        for (const x of (j.results || [])) {
+          total++;
+          const name = ((x.user || {}).username || '');
+          if (x.userOrderInfo) withInfo++;
+          if (seen.has(name)) continue;
+          if (want ? name.toLowerCase() === want : x.userOrderInfo) { seen.add(name); const r = { ...x }; delete r.offer; r.offerKeys = Object.keys(x.offer || {}); found.push(r); }
+        }
+        if (page >= (j.totalPages || 1)) break;
+      }
+      return res.end(JSON.stringify({ checkedOffers: total, offersWithReviewInfo: withInfo, topLevelKeys: found[0] ? Object.keys(found[0]) : [], sellers: found }, null, 2));
     } catch (e) { res.statusCode = 502; return res.end(JSON.stringify({ error: e.message })); }
   }
   fs.readFile(path.join(__dirname, 'index.html'), (err, buf) => {
