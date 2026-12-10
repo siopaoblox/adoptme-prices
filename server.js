@@ -3,7 +3,31 @@ const http = require('http'), fs = require('fs'), path = require('path');
 const PORT = process.env.PORT || 3000;
 const BASE = 'https://www.eldorado.gg/api/v1/item-management/offers';
 const HEADERS = { accept: 'application/json', swagger: 'true', 'user-agent': 'Mozilla/5.0 adoptme-price-checker' };
+const STATS = 'https://www.eldorado.gg/api/v1/orders/users/';
 const cache = new Map();
+const statsCache = new Map(); // seller id -> {t, v}
+
+// Review count + score for one seller (cached 6 h; a failure is retried after 1 min)
+async function sellerStats(id) {
+  const hit = statsCache.get(id);
+  if (hit && Date.now() - hit.t < 21600000) return hit.v;
+  try {
+    const r = await fetch(STATS + encodeURIComponent(id), { headers: HEADERS });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    const v = typeof j.ratingCount === 'number' ? { ratingCount: j.ratingCount, reviewScore: j.reviewScore } : null;
+    statsCache.set(id, { t: Date.now(), v });
+    return v;
+  } catch (e) {
+    statsCache.set(id, { t: Date.now() - 21600000 + 60000, v: null });
+    return null;
+  }
+}
+// Run fn over items, a few at a time
+async function pool(items, size, fn) {
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => { while (i < items.length) await fn(items[i++]); }));
+}
 
 // Search everything except the offer itself for a review count / review score.
 const walk = (obj, test, depth = 0) => {
@@ -20,11 +44,12 @@ const slim = x => {
   const o = x.offer || {}, u = x.user || {};
   const rest = { ...x }; delete rest.offer;
   const tr = (o.attributes || []).find(a => a.id === 'adopt-me-traits');
+  const t = ((tr && tr.values && tr.values[0] && tr.values[0].id) || '').toUpperCase();
   return {
     id: o.id, title: o.offerTitle, state: o.offerState, qty: o.quantity,
     price: (o.pricePerUnitInUSD || o.pricePerUnit || {}).amount,
-    traits: ((tr && tr.values && tr.values[0] && tr.values[0].id) || '').toUpperCase(),
-    seller: u.username, verified: !!u.isVerifiedSeller,
+    traits: t === 'NONE' ? '' : t,
+    uid: u.id, seller: u.username, verified: !!u.isVerifiedSeller,
     score: walk(rest, isScore),
     ratings: walk(rest, isCount) ?? null,
     delivery: o.guaranteedDeliveryTime
@@ -51,6 +76,12 @@ async function load(q) {
     page++;
   }
   offers = offers.filter(o => o.state === 'Active' && o.qty > 0 && o.price > 0);
+  await pool([...new Set(offers.map(o => o.uid).filter(Boolean))], 8, sellerStats);
+  for (const o of offers) {
+    const st = (statsCache.get(o.uid) || {}).v;
+    if (st) { o.ratings = st.ratingCount; if (typeof st.reviewScore === 'number') o.score = st.reviewScore; }
+    delete o.uid;
+  }
   cache.set(q, { t: Date.now(), offers });
   return offers;
 }
@@ -64,6 +95,13 @@ http.createServer(async (req, res) => {
     try { res.end(JSON.stringify({ offers: await load(q.toLowerCase()) })); }
     catch (e) { res.statusCode = 502; res.end(JSON.stringify({ error: e.message })); }
     return;
+  }
+  if (u.pathname === '/api/seller') { // debug: seller review stats by seller id
+    res.setHeader('content-type', 'application/json');
+    try {
+      const r = await fetch(STATS + encodeURIComponent(u.searchParams.get('id') || ''), { headers: HEADERS });
+      return res.end(JSON.stringify({ status: r.status, body: (await r.text()).slice(0, 1000) }, null, 2));
+    } catch (e) { res.statusCode = 502; return res.end(JSON.stringify({ error: e.message })); }
   }
   if (u.pathname === '/api/raw') { // debug: finds sellers with review data, exactly as Eldorado sends it
     res.setHeader('content-type', 'application/json');
