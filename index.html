@@ -3,20 +3,23 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Pet Prices">
-<meta name="theme-color" content="#1b2340">
+<meta name="theme-color" content="#0a0a0f">
 <title>Adopt Me pet prices</title>
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;900&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#eef5ff;--card:#fff;--ink:#1b2340;--mute:#66708f;--line:#dbe4f5;--acc:#ff6b5a;--ok:#1f9d7a;--chip:#e6edff;color-scheme:light}
-@media(prefers-color-scheme:dark){:root{--bg:#12162b;--card:#1b2140;--ink:#eef1ff;--mute:#9aa3c7;--line:#2b335a;--acc:#ff8576;--ok:#44d1a8;--chip:#262e57;color-scheme:dark}}
+:root{--bg:#0a0a0f;--card:#14141f;--ink:#f2f2ff;--mute:#8d8db0;--line:#2a2a40;--acc:#b26bff;--ok:#3cf0c5;--chip:#22223a;--on-acc:#0a0a0f;color-scheme:dark}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.4 Nunito,ui-rounded,system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
 main{max-width:720px;margin:0 auto;padding:16px}
-h1{font-size:26px;font-weight:900;margin:8px 0 14px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:8px 0 14px}
+h1{font-size:26px;font-weight:900;margin:0}
+.snowbtn{border:2px solid var(--line);background:var(--chip);color:var(--ink);border-radius:99px;padding:6px 12px;line-height:1}
+.snowbtn[aria-pressed=false]{opacity:.5}
+#snow{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:50}
 form{display:flex;gap:8px}
 input[type=search]{flex:1;min-width:0;font:inherit;padding:12px 14px;border-radius:14px;border:2px solid var(--line);background:var(--card);color:var(--ink)}
 button{font:inherit;font-weight:700;cursor:pointer}
-.go{padding:0 18px;border:0;border-radius:14px;background:var(--acc);color:#fff}
+.go{padding:0 18px;border:0;border-radius:14px;background:var(--acc);color:var(--on-acc)}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 6px}
 .chip{padding:7px 14px;border-radius:99px;border:2px solid var(--line);background:var(--chip);color:var(--ink)}
 .chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
@@ -33,7 +36,7 @@ button{font:inherit;font-weight:700;cursor:pointer}
 .row .p{font-size:20px;font-weight:900;white-space:nowrap}
 .tag{display:inline-block;font-size:12px;font-weight:900;padding:1px 7px;border-radius:6px;background:var(--chip);margin-right:4px}
 .meta{color:var(--mute);font-size:13px}
-.warn{display:inline-block;font-size:12px;font-weight:900;padding:1px 7px;border-radius:6px;background:var(--acc);color:#1b2340;margin-left:6px}
+.warn{display:inline-block;font-size:12px;font-weight:900;padding:1px 7px;border-radius:6px;background:var(--acc);color:var(--on-acc);margin-left:6px}
 .sw{position:relative;flex:1;min-width:0;display:flex}
 .sw input{flex:1}
 .sug{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:5;background:var(--card);border:2px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 8px 24px rgba(0,0,0,.25)}
@@ -41,15 +44,16 @@ button{font:inherit;font-weight:700;cursor:pointer}
 .sg:last-child{border-bottom:0}
 .sg:hover,.sg:focus-visible{background:var(--chip)}
 .mic{width:48px;display:grid;place-items:center;padding:0;border:2px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink)}
-.mic.live{background:var(--acc);border-color:var(--acc);color:#1b2340}
+.mic.live{background:var(--acc);border-color:var(--acc);color:var(--on-acc)}
 .hey{font:inherit;font-weight:700;padding:7px 14px;margin-top:10px;border-radius:99px;border:2px solid var(--line);background:var(--chip);color:var(--ink)}
-.hey[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#1b2340}
+.hey[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--on-acc)}
 .msg{padding:24px 8px;text-align:center;color:var(--mute)}
 .err{color:var(--acc)}
 :focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 </style></head>
 <body><main>
-<h1>Adopt Me pet prices</h1>
+<canvas id="snow" aria-hidden="true"></canvas>
+<div class="top"><h1>Adopt Me pet prices</h1><button type="button" class="snowbtn" id="snowbtn" aria-pressed="true" aria-label="Snow on or off">❄</button></div>
 <form id="f"><div class="sw"><input id="q" type="search" placeholder="Pet name, e.g. Dragon" autocomplete="off" enterkeyhint="search"><div class="sug" id="sug" hidden></div></div><button type="button" class="mic" id="mic" aria-label="Search by voice"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button><button class="go">Check</button></form>
 <button type="button" class="hey" id="hey" aria-pressed="false">Hey Eldo: off</button>
 <div class="chips" id="chips"></div>
@@ -175,6 +179,37 @@ if (!SR) { mic.hidden = true; hey.hidden = true; } else {
   };
   paint();
 }
+
+// Christmas snow (light on battery; pauses when the tab is hidden; off by default if reduced motion is set)
+(() => {
+  const cv = $('#snow'), ctx = cv.getContext('2d'), btn = $('#snowbtn');
+  let on = !matchMedia('(prefers-reduced-motion: reduce)').matches, flakes = [], W = 0, H = 0, raf = 0, last = 0;
+  try { const s = localStorage.getItem('snow'); if (s !== null) on = s === '1'; } catch (e) {}
+  const mk = init => ({x: Math.random() * W, y: init ? Math.random() * H : -10, r: 1 + Math.random() * 2.6, v: 20 + Math.random() * 40, s: Math.random() * 6.28, w: .5 + Math.random()});
+  const size = () => {
+    const d = Math.min(window.devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight;
+    cv.width = W * d; cv.height = H * d; ctx.setTransform(d, 0, 0, d, 0, 0);
+    const n = Math.round(Math.min(60, W / 14)); while (flakes.length < n) flakes.push(mk(true)); flakes.length = n;
+  };
+  const tick = t => {
+    const dt = Math.min((t - last) / 1000, .1); last = t;
+    ctx.clearRect(0, 0, W, H); ctx.fillStyle = '#ece1ff';
+    for (const f of flakes) {
+      f.y += f.v * dt * (f.r / 2.5 + .4); f.s += dt * f.w; f.x += Math.sin(f.s) * 18 * dt;
+      if (f.y > H + 10) Object.assign(f, mk(false));
+      ctx.globalAlpha = .35 + f.r / 5; ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 6.283); ctx.fill();
+    }
+    raf = requestAnimationFrame(tick);
+  };
+  const run = () => {
+    cancelAnimationFrame(raf); cv.hidden = !on; ctx.clearRect(0, 0, W, H);
+    if (on && !document.hidden) { last = performance.now(); raf = requestAnimationFrame(tick); }
+    btn.setAttribute('aria-pressed', on);
+  };
+  btn.onclick = () => { on = !on; try { localStorage.setItem('snow', on ? '1' : '0'); } catch (e) {} run(); };
+  document.addEventListener('visibilitychange', run); addEventListener('resize', size);
+  size(); run();
+})();
 
 function pick() {
   const want = [...sel].filter(k => k !== 'P').sort().join('');
