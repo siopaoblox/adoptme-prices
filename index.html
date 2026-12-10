@@ -33,13 +33,19 @@ button{font:inherit;font-weight:700;cursor:pointer}
 .row .p{font-size:20px;font-weight:900;white-space:nowrap}
 .tag{display:inline-block;font-size:12px;font-weight:900;padding:1px 7px;border-radius:6px;background:var(--chip);margin-right:4px}
 .meta{color:var(--mute);font-size:13px}
+.warn{display:inline-block;font-size:12px;font-weight:900;padding:1px 7px;border-radius:6px;background:var(--acc);color:#1b2340;margin-left:6px}
+.mic{width:48px;display:grid;place-items:center;padding:0;border:2px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink)}
+.mic.live{background:var(--acc);border-color:var(--acc);color:#1b2340}
+.hey{font:inherit;font-weight:700;padding:7px 14px;margin-top:10px;border-radius:99px;border:2px solid var(--line);background:var(--chip);color:var(--ink)}
+.hey[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#1b2340}
 .msg{padding:24px 8px;text-align:center;color:var(--mute)}
 .err{color:var(--acc)}
 :focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 </style></head>
 <body><main>
 <h1>Adopt Me pet prices</h1>
-<form id="f"><input id="q" type="search" placeholder="Pet name, e.g. Dragon" autocomplete="off" enterkeyhint="search"><button class="go">Check</button></form>
+<form id="f"><input id="q" type="search" placeholder="Pet name, e.g. Dragon" autocomplete="off" enterkeyhint="search"><button type="button" class="mic" id="mic" aria-label="Search by voice"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button><button class="go">Check</button></form>
+<button type="button" class="hey" id="hey" aria-pressed="false">Hey Eldo: off</button>
 <div class="chips" id="chips"></div>
 <div class="opts">
   <label><input type="checkbox" id="more"> Include pets with extra traits</label>
@@ -53,16 +59,19 @@ const TR = [['M','Mega'],['N','Neon'],['F','Fly'],['R','Ride'],['P','Plain']];
 const sel = new Set(); let data = [], name = '';
 const money = n => '$' + n.toFixed(2);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const rev = o => { const n = o.ratings || 0; return n ? n.toLocaleString() + ' review' + (n === 1 ? '' : 's') : 'no reviews'; };
+const flag = o => { const n = o.ratings || 0; return n === 0 ? '<span class="warn">No reviews</span>' : n < 50 ? '<span class="warn">Few reviews</span>' : ''; };
 const dlv = d => !d ? '' : d === 'Automated' ? 'Auto' : d === 'Instant' ? 'Instant' :
   d.replace(/^(Minute|Hour|Day)(\d+)$/, (m,u,n) => n + ({Minute:' min',Hour:' h',Day:' d'})[u]);
 
 $('#chips').innerHTML = TR.map(([k,l]) => `<button type="button" class="chip" data-k="${k}" aria-pressed="false">${l}</button>`).join('');
+const sync = () => document.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', sel.has(c.dataset.k)));
 $('#chips').onclick = e => {
   const b = e.target.closest('.chip'); if (!b) return;
   const k = b.dataset.k, on = !sel.has(k);
   if (k === 'P') sel.clear(); else sel.delete('P');
   on ? sel.add(k) : sel.delete(k);
-  document.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', sel.has(c.dataset.k)));
+  sync();
   if (data.length) render();
 };
 $('#more').onchange = $('#sim').onchange = () => data.length && render();
@@ -77,6 +86,64 @@ $('#f').onsubmit = async e => {
     data = []; $('#out').innerHTML = `<div class="msg err">Couldn’t load prices: ${esc(err.message)}. Check that server.js is running, then try again.</div>`;
   }
 };
+
+// Voice search: say a pet name plus traits, e.g. "dragon mega" or "frost dragon neon fly ride"
+const WORDS = {mega:'M', neon:'N', fly:'F', flyable:'F', ride:'R', rideable:'R', plain:'P', regular:'P'};
+function heard(text) {
+  const keys = new Set(), rest = [];
+  text.toLowerCase().replace(/[^a-z ]/g, ' ').split(/\s+/).filter(Boolean).forEach(w => WORDS[w] ? keys.add(WORDS[w]) : rest.push(w));
+  sel.clear(); keys.has('P') ? sel.add('P') : keys.forEach(k => sel.add(k)); sync();
+  $('#q').value = rest.join(' ');
+  if (rest.length) $('#f').dispatchEvent(new Event('submit', {cancelable: true, bubbles: true}));
+  else $('#out').innerHTML = '<div class="msg">I heard only traits. Say the pet name too, like “dragon mega”.</div>';
+}
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition, mic = $('#mic'), hey = $('#hey');
+if (!SR) { mic.hidden = true; hey.hidden = true; } else {
+  const rec = new SR();
+  rec.lang = 'en-US'; rec.interimResults = false;
+  const WAKE = /\b(?:hey|hay|hi|okay)\s*,?\s*(?:eldo|eldoh|el do|eldor|eldorado|el dorado|aldo|elder|elda)\b/;
+  let wakeOn = false, tapping = false, tapNext = false, running = false, until = 0;
+  const say = (m, err) => { $('#out').innerHTML = `<div class="msg${err ? ' err' : ''}">${m}</div>`; };
+  const secure = () => window.isSecureContext || (say('Voice needs a secure https link. It will work once the app is hosted online.', 1), false);
+  const paint = () => {
+    mic.classList.toggle('live', tapping && running);
+    hey.setAttribute('aria-pressed', wakeOn);
+    hey.textContent = !wakeOn ? 'Hey Eldo: off' : until > Date.now() ? 'Listening…' : 'Say “Hey Eldo”';
+  };
+  const start = () => { if (running) return; rec.continuous = !tapping; try { rec.start(); } catch (e) {} };
+  const handle = text => {
+    if (tapping) return heard(text);
+    if (until > Date.now()) { until = 0; paint(); return heard(text); }
+    const t = text.toLowerCase(), m = t.match(WAKE); if (!m) return;
+    const cmd = t.slice(m.index + m[0].length).trim();
+    if (cmd) heard(cmd); else { until = Date.now() + 8000; paint(); setTimeout(paint, 8100); }
+  };
+  rec.onstart = () => { running = true; paint(); };
+  rec.onresult = e => { for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) handle(e.results[i][0].transcript); };
+  rec.onend = () => {
+    running = false; tapping = false;
+    if (tapNext) { tapNext = false; tapping = true; setTimeout(start, 200); } else if (wakeOn) setTimeout(start, 300);
+    paint();
+  };
+  rec.onerror = e => {
+    if (e.error === 'no-speech' || e.error === 'aborted') return;
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { wakeOn = false; say('The microphone is blocked. Allow it for this site in your browser settings.', 1); }
+    else say('Voice failed (' + e.error + '). Try again or type the name.', 1);
+    paint();
+  };
+  mic.onclick = () => {
+    if (!secure()) return;
+    if (tapping) return rec.stop();
+    if (running) { tapNext = true; rec.stop(); } else { tapping = true; start(); }
+  };
+  hey.onclick = () => {
+    if (!wakeOn && !secure()) return;
+    wakeOn = !wakeOn; until = 0;
+    if (wakeOn) start(); else if (running && !tapping) rec.stop();
+    paint();
+  };
+  paint();
+}
 
 function pick() {
   const want = [...sel].filter(k => k !== 'P').sort().join('');
@@ -106,12 +173,12 @@ function render() {
   const stock = list.reduce((s, o) => s + o.qty, 0);
   $('#out').innerHTML = `<section class="hero"><div class="meta">Cheapest ${esc(name)}</div>
     <div class="low">${money(p[0])}</div>
-    <div class="sub">from ${esc(list[0].seller)}</div>
+    <div class="sub">from ${esc(list[0].seller)} · ${rev(list[0])}${flag(list[0])}</div>
     <div class="stats"><div><b>${money(med)}</b><span>median</span></div><div><b>${list.length}</b><span>listings</span></div><div><b>${new Set(list.map(o => o.seller)).size}</b><span>sellers</span></div><div><b>${stock > 9999 ? '9999+' : stock}</b><span>in stock</span></div></div>
     <div class="hist">${history(key, p[0], med)}</div></section>` +
     list.slice(0, 40).map(o => `<div class="row"><div>
-      <div>${o.traits ? [...o.traits].map(c => `<span class="tag">${esc(c)}</span>`).join('') : ''}<b>${esc(o.title)}</b></div>
-      <div class="meta">${esc(o.seller)}${o.verified ? ' ✓' : ''}${o.score ? ' · ' + o.score.toFixed(1) + '%' : ''}${dlv(o.delivery) ? ' · ' + dlv(o.delivery) : ''} · ${o.qty > 999 ? '999+' : o.qty} left</div>
+      <div>${o.traits ? [...o.traits].map(c => `<span class="tag">${esc(c)}</span>`).join('') : ''}<b>${esc(o.title)}</b>${flag(o)}</div>
+      <div class="meta">${esc(o.seller)}${o.verified ? ' ✓' : ''}${o.score ? ' · ' + o.score.toFixed(1) + '%' : ''} · ${rev(o)}${dlv(o.delivery) ? ' · ' + dlv(o.delivery) : ''} · ${o.qty > 999 ? '999+' : o.qty} left</div>
     </div><div class="p">${money(o.price)}</div></div>`).join('');
 }
 </script></body></html>
